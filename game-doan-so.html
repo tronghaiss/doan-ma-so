@@ -135,7 +135,7 @@ body.online-mode main{max-width:960px}
 .online-mode .history-area{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .history-column{min-width:0}
 .online-mode .history-column{border:1px solid #51452e;border-radius:14px;padding:12px;background:#11110f66}
-.online-mode:not(.round-playing) .slots,
+.online-mode:not(.round-playing) #slots,
 .online-mode:not(.round-playing) #numberForm,
 .online-mode:not(.round-playing) #keys,
 .online-mode:not(.round-playing) .actions:has(#submit){display:none}
@@ -149,6 +149,31 @@ body.online-mode main{max-width:960px}
  .online-mode .slot,.online-mode .entry .tile{font-size:clamp(8px,2.5vw,18px);height:clamp(24px,7vw,44px);border-radius:5px}
  .online-mode .counts{font-size:9px;white-space:normal}
 }
+
+#ownPanel{border:1px solid #66512d;background:#14131088;border-radius:14px;padding:14px;margin:12px 0 20px}
+.own-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.own-heading h2{margin:0}
+#eye{padding:6px 12px;font-size:20px}
+#eye[aria-pressed=true]{color:var(--bright);border-color:var(--gold)}
+#secretForm p{font-size:14px;color:#c9bca2;margin:10px 0}
+#secretForm .actions{margin-top:10px}
+.picker-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
+.picker-grid button{padding:11px 2px;min-width:0;font-size:clamp(13px,3vw,20px);font-variant-numeric:tabular-nums}
+.picker-grid button:not(:disabled):active{transform:scale(.96)}
+.picker-pages{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0}
+.picker-pages select{min-width:0;max-width:75%;padding:7px}
+#ownSlots button{width:100%;height:clamp(40px,12vw,66px);min-width:0;padding:0;border-radius:12px;font-size:clamp(12px,3.8vw,28px)}
+#ownSlots button:disabled{opacity:1;cursor:default}
+#slots,#ownSlots{max-width:400px;margin:0 auto}
+.online-mode.turn-waiting #keys,.online-mode.turn-waiting #slots,
+.online-mode.turn-waiting .actions:has(#submit){display:none}
+#status{min-height:24px}
+@media(prefers-reduced-motion:no-preference){
+ .picker-grid button,.actions button,#eye{transition:background-color .16s,border-color .16s,opacity .16s,transform .12s}
+ .entry{animation:appear .2s ease-out}
+ @keyframes appear{from{opacity:.35;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+}
+#eye svg{width:23px;height:23px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 </style>
 </head>
 <body>
@@ -160,12 +185,15 @@ body.online-mode main{max-width:960px}
 </div>
 <section class="panel">
 <div class="stats"><span>Lượt đoán <strong id="turn">0</strong></span><span id="state">Đang chơi</span></div>
-<form id="secretForm" hidden>
-<h2>Đặt mã cho đối thủ</h2>
-<p>Nhập các số cách nhau bằng dấu phẩy. Đối thủ sẽ đoán mã này.</p>
-<div class="number-form"><input id="secretInput" type="text" placeholder="Ví dụ 1, 4, 8, 12" required aria-label="Mã bí mật của bạn"><button class="primary">Khóa mã</button></div>
+<section id="ownPanel" hidden>
+<div class="own-heading"><h2>Mã của bạn</h2><button id="eye" type="button" aria-label="Ẩn mã của bạn" title="Ẩn/hiện mã">◉</button></div>
+<div class="slots" id="ownSlots"></div>
+<form id="secretForm">
+<p>Chọn số bên dưới để đặt mã cho đối thủ.</p>
+<div id="secretKeys" class="picker"></div>
+<div class="actions"><button id="ownBack" type="button">⌫</button><button id="ownClear" type="button">Xóa hết</button><button class="primary">Khóa mã</button></div>
 </form>
-<div id="ownCode" hidden></div>
+</section>
 <div class="slots" id="slots"></div>
 <div class="history-area" style="margin:14px 0">
 <div class="history-column"><h2 id="historyTitle">Lịch sử</h2>
@@ -174,11 +202,7 @@ body.online-mode main{max-width:960px}
 <div class="history" id="opponentHistory"><div class="empty">Chưa có lượt đoán.</div></div></div>
 </div>
 <div class="status" id="status" role="status" aria-live="polite"></div>
-<form id="numberForm" class="number-form">
-<input id="numberInput" type="number" inputmode="numeric" step="1" placeholder="Nhập số" aria-label="Nhập một số" required>
-<button type="submit">Thêm số</button>
-</form>
-<div class="keypad" id="keys"></div>
+<div id="keys" class="picker"></div>
 <div class="actions"><button id="clear">Xóa hết</button><button id="back" aria-label="Xóa một số">⌫</button><button id="submit" class="primary">Đoán ↵</button></div>
 </section>
 <dialog id="settingsDialog">
@@ -227,27 +251,82 @@ function evaluate(secret,guess){
  }
  return result;
 }
-function render(){
- document.documentElement.style.setProperty('--size',size);
- $('slots').replaceChildren();
- for(let i=0;i<size;i++){
-  const el=document.createElement('div');el.className='slot'+(!finished&&i===guess.length?' active':'');
-  el.textContent=guess[i]??'·';$('slots').append(el);
+let ownDraft=[], ownVisible=true, pollPending=false;
+const pickers=new Map(), pageSize=30;
+function canGuess(){return !finished && (!session || onlineState?.status==='playing' && onlineState.turn===onlineState.role)}
+function resetPickers(){for(const p of pickers.values())p.page=0}
+function picker(id, selected, onPick, disabled){
+ let p=pickers.get(id);
+ if(!p){
+  const root=$(id),pages=document.createElement('div'),grid=document.createElement('div');
+  pages.className='picker-pages';grid.className='picker-grid';
+  root.replaceChildren(pages,grid);
+  p={page:0,key:'',pages,grid};pickers.set(id,p);
  }
- $('turn').textContent=turns;
- $('state').textContent=session?(onlineState?.status==='finished'?'Kết thúc':onlineState?.status==='playing'?'Đang chơi':'Chuẩn bị'):(finished?'Đã giải!':'Đang chơi');
- $('state').className=finished?'win':'';
- $('keys').replaceChildren();
- if(high-low<30){
-  for(let n=low;n<=high;n++){
-   const b=document.createElement('button');b.textContent=n;b.disabled=finished||guess.length>=size;
-   b.onclick=()=>add(n);$('keys').append(b);
+ p.page=Math.min(p.page,Math.floor((high-low)/pageSize));
+ const key=low+':'+high+':'+p.page;
+ if(p.key!==key){
+  p.key=key;p.pages.replaceChildren();p.grid.replaceChildren();
+  const pageCount=Math.ceil((high-low+1)/pageSize);
+  p.pages.hidden=pageCount<=1;
+  if(pageCount>1){
+   const select=document.createElement('select');select.setAttribute('aria-label','Trang số');
+   for(let i=0;i<pageCount;i++){
+    const opt=document.createElement('option');opt.value=i;
+    opt.textContent=(low+i*pageSize)+' – '+Math.min(high,low+(i+1)*pageSize-1);select.append(opt);
+   }
+   select.value=p.page;select.onchange=()=>{p.page=Number(select.value);render()};p.pages.append(select);
+  }
+  for(let n=low+p.page*pageSize;n<=Math.min(high,low+(p.page+1)*pageSize-1);n++){
+   const b=document.createElement('button');b.type='button';b.textContent=n;
+   b.onclick=()=>p.onPick(n);p.grid.append(b);
   }
  }
- $('numberInput').min=low;$('numberInput').max=high;
- $('numberInput').disabled=finished||guess.length>=size;
- $('numberForm').querySelector('button').disabled=finished||guess.length>=size;
- $('submit').disabled=finished;$('back').disabled=finished;$('clear').disabled=finished;
+ p.onPick=onPick;
+ for(const b of p.grid.children){
+  const n=Number(b.textContent);b.disabled=disabled||(!allowRepeat&&selected.includes(n));
+ }
+}
+function renderOwn(){
+ if(!session)return;
+ const locked=!!onlineState?.ownSecret, values=locked?onlineState.ownSecret:ownDraft;
+ $('ownPanel').hidden=false;$('secretForm').hidden=locked||finished||!ownVisible;
+ $('ownSlots').replaceChildren();
+ for(let i=0;i<size;i++){
+  const b=document.createElement('button');b.type='button';
+  b.textContent=values[i]===undefined?'·':ownVisible?values[i]:'●';
+  b.disabled=locked||values[i]===undefined;
+  b.setAttribute('aria-label','Ô '+(i+1)+(ownVisible&&values[i]!==undefined?' số '+values[i]:''));
+  b.onclick=()=>{ownDraft.splice(i,1);renderOwn()};$('ownSlots').append(b);
+ }
+ $('eye').innerHTML=ownVisible?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z M3 3l18 18"/></svg>';
+ $('eye').setAttribute('aria-pressed',String(ownVisible));
+ $('eye').setAttribute('aria-label',ownVisible?'Ẩn mã của bạn':'Hiện mã của bạn');
+ $('ownBack').disabled=$('ownClear').disabled=!ownDraft.length;
+ $('secretForm').querySelector('button.primary').disabled=ownDraft.length!==size||busy;
+ picker('secretKeys',ownDraft,n=>{
+  if(ownDraft.length<size&&(allowRepeat||!ownDraft.includes(n))){ownDraft.push(n);renderOwn()}
+ },locked||finished||ownDraft.length>=size||busy);
+}
+function render(){
+ document.documentElement.style.setProperty('--size',size);
+ document.body.classList.toggle('turn-waiting',!!session&&!canGuess());
+ const key=JSON.stringify([size,guess,finished]);
+ if($('slots').dataset.key!==key){
+  $('slots').dataset.key=key;$('slots').replaceChildren();
+  for(let i=0;i<size;i++){
+   const el=document.createElement('div');el.className='slot'+(!finished&&i===guess.length?' active':'');
+   el.textContent=guess[i]??'·';$('slots').append(el);
+  }
+ }
+ $('turn').textContent=turns;
+ $('state').textContent=session?(onlineState?.status==='finished'?'Kết thúc':
+   onlineState?.status==='playing'?(canGuess()?'Lượt của bạn':'Lượt đối thủ'):'Chuẩn bị'):(finished?'Đã giải!':'Đang chơi');
+ $('state').className=finished?'win':'';
+ picker('keys',guess,add,!canGuess()||guess.length>=size||busy);
+ $('submit').disabled=!canGuess()||guess.length!==size||busy;
+ $('back').disabled=$('clear').disabled=!canGuess()||!guess.length||busy;
+ renderOwn();
 }
 function newGame(){
  const minText=$('min').value, maxText=$('max').value;
@@ -261,16 +340,16 @@ function newGame(){
   const n=low+Math.floor(Math.random()*(high-low+1));
   if(allowRepeat||!secret.includes(n))secret.push(n);
  }
- guess=[];turns=0;finished=false;$('numberInput').value='';
+ guess=[];turns=0;finished=false;resetPickers();
  $('history').innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
  $('status').textContent='Chọn '+size+' số từ '+low+' đến '+high+'.';
  render();
 }
 function add(n){
- if(finished||guess.length>=size)return;
+ if(!canGuess()||guess.length>=size)return;
  if(!Number.isInteger(n)||n<low||n>high){$('status').textContent='Số phải từ '+low+' đến '+high+'.';return}
  if(!allowRepeat&&guess.includes(n)){$('status').textContent='Số này đã được chọn.';return}
- guess.push(n);$('numberInput').value='';
+ guess.push(n);
  $('status').textContent=guess.length===size?'Nhấn Đoán để kiểm tra.':'Chọn tiếp một số.';
  render();
 }
@@ -317,45 +396,45 @@ function updateRoom(state){
  $('rematch').disabled=state.role!=='host'||state.status==='waiting';
  $('settingsOpen').disabled=true;$('onlineOpen').textContent='◎ Phòng '+state.code;
  $('opponentColumn').hidden=false;$('historyTitle').textContent='Bạn đoán';
- $('secretForm').hidden=!!state.ownSecret||state.status==='finished';
- $('ownCode').hidden=!state.ownSecret;
- $('ownCode').textContent=state.ownSecret?'Mã bạn đã khóa · '+state.ownSecret.join(' – '):'';
- $('secretInput').placeholder=size+' số, cách nhau bằng dấu phẩy';
+ if(previous?.ownSecret&&!state.ownSecret){ownDraft=[];ownVisible=true}
+ if(!previous){ownDraft=[];ownVisible=true;resetPickers()}
  if(changed){
   if(!previous||previous.history.length>state.history.length||previous.status==='finished'&&state.status!=='finished')guess=[];
   turns=state.history.length;finished=state.status==='finished';
-  for(const [id,list] of [['history',state.history],['opponentHistory',state.opponentHistory]]){
-   $(id).replaceChildren();
-   if(!list.length)$(id).innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
-   list.slice().reverse().forEach((h,i)=>appendHistory(h.guess,h.colors,i+1,id));
+  for(const [id,list,old] of [['history',state.history,previous?.history],['opponentHistory',state.opponentHistory,previous?.opponentHistory]]){
+   if(old && JSON.stringify(list)===JSON.stringify(old))continue;
+   if(old && list.length===old.length+1 && JSON.stringify(list.slice(1))===JSON.stringify(old)){
+    if(!old.length)$(id).replaceChildren();
+    appendHistory(list[0].guess,list[0].colors,list.length,id);
+   }else{
+    $(id).replaceChildren();
+    if(!list.length)$(id).innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
+    list.slice().reverse().forEach((h,i)=>appendHistory(h.guess,h.colors,i+1,id));
+   }
   }
   $('status').textContent=state.status==='finished'?
     (state.winner===state.role?'Bạn thắng! ':'Đối thủ thắng! ')+'Mã đối thủ: '+state.targetSecret.join(' – '):
     state.status==='waiting'?'Chờ người thứ hai vào phòng.':
     state.status==='setting'?(state.ownSecret?'Chờ đối thủ khóa mã.':'Hãy đặt mã cho đối thủ.'):
-    'Đoán mã của đối thủ · '+low+'–'+high;
+    (state.turn===state.role?'Lượt bạn đoán':'Chờ đối thủ đoán')+' · '+low+'–'+high;
   render();
-  $('state').textContent=finished?'Kết thúc':state.status==='playing'?'Đang chơi':'Chuẩn bị';
  }
 }
+$('eye').onclick=()=>{ownVisible=!ownVisible;renderOwn()};
+$('ownBack').onclick=()=>{ownDraft.pop();renderOwn()};
+$('ownClear').onclick=()=>{ownDraft=[];renderOwn()};
 $('secretForm').onsubmit=async e=>{
- e.preventDefault();if(!session||busy)return;
- const parts=$('secretInput').value.split(/[,;\s]+/).filter(Boolean);
- const values=parts.map(Number);
- if(parts.some(x=>!/^[0-9]+$/.test(x))||values.length!==size||
-    values.some(n=>n<low||n>high)||(!allowRepeat&&new Set(values).size!==size)){
-  $('status').textContent='Nhập '+size+' số hợp lệ từ '+low+' đến '+high+'.';return;
- }
+ e.preventDefault();if(!session||busy||ownDraft.length!==size)return;
  busy=true;
  try{
-  const result=await request('set-secret',{...auth(),secret:values});
-  $('secretInput').value='';updateRoom(result.state);
+  const result=await request('set-secret',{...auth(),secret:ownDraft});
+  ownDraft=[];ownVisible=false;updateRoom(result.state);
  }catch(err){$('status').textContent=err.message}
- finally{busy=false}
+ finally{busy=false;render()}
 };
 async function submit(){
  if(!session){offlineSubmit();return}
- if(busy||finished)return;
+ if(busy||!canGuess())return;
  if(onlineState?.status!=='playing'){$('status').textContent='Chờ bạn chơi vào phòng.';return}
  if(guess.length!==size){$('status').textContent='Hãy chọn đủ '+size+' số.';return}
  busy=true;
@@ -363,9 +442,8 @@ async function submit(){
   const result=await request('guess',{...auth(),guess});
   guess=[];updateRoom(result.state);render();
  }catch(e){$('status').textContent=e.message}
- finally{busy=false}
+ finally{busy=false;render()}
 }
-$('numberForm').onsubmit=e=>{e.preventDefault();if($('numberInput').value!=='')add(Number($('numberInput').value))};
 $('submit').onclick=submit;
 $('back').onclick=()=>{if(!finished){guess.pop();render()}};
 $('clear').onclick=()=>{if(!finished){guess=[];render()}};
@@ -386,7 +464,7 @@ $('createRoom').onclick=async()=>{
   session={code:result.state.code,token:result.token};onlineState=null;guess=[];
   updateRoom(result.state);$('onlineMessage').textContent='Gửi mã phòng cho bạn chơi.';$('onlineDialog').close();
  }catch(e){$('onlineMessage').textContent=e.message}
- finally{busy=false}
+ finally{busy=false;render()}
 };
 $('joinForm').onsubmit=async e=>{
  e.preventDefault();if(busy)return;busy=true;
@@ -395,13 +473,13 @@ $('joinForm').onsubmit=async e=>{
   session={code:result.state.code,token:result.token};onlineState=null;guess=[];
   updateRoom(result.state);$('onlineMessage').textContent='Đã vào phòng.';$('onlineDialog').close();
  }catch(err){$('onlineMessage').textContent=err.message}
- finally{busy=false}
+ finally{busy=false;render()}
 };
 function disconnect(){
  session=null;onlineState=null;guess=[];
  document.body.classList.remove('online-mode','round-playing');
- $('secretForm').hidden=true;$('ownCode').hidden=true;$('opponentColumn').hidden=true;
- $('historyTitle').textContent='Lịch sử';$('secretInput').value='';
+ $('ownPanel').hidden=true;$('opponentColumn').hidden=true;
+ $('historyTitle').textContent='Lịch sử';ownDraft=[];ownVisible=true;resetPickers();
  $('lobby').hidden=false;$('roomInfo').hidden=true;
  $('settingsOpen').disabled=false;$('onlineOpen').textContent='◎ Chơi online';
  newGame();
@@ -413,12 +491,13 @@ $('leaveRoom').onclick=async()=>{
 };
 $('rematch').onclick=async()=>{
  if(!session||busy)return;busy=true;
- try{const result=await request('rematch',auth());guess=[];$('secretInput').value='';updateRoom(result.state);render();$('onlineDialog').close()}
+ try{const result=await request('rematch',auth());guess=[];ownDraft=[];ownVisible=true;updateRoom(result.state);render();$('onlineDialog').close()}
  catch(e){$('onlineMessage').textContent=e.message}
- finally{busy=false}
+ finally{busy=false;render()}
 };
 setInterval(async()=>{
- if(!session||busy)return;
+ if(!session||busy||pollPending)return;
+ pollPending=true;
  const current=session;
  try{const result=await request('state',auth());if(session===current&&!busy)updateRoom(result.state)}
  catch(e){
@@ -427,13 +506,12 @@ setInterval(async()=>{
    disconnect();$('status').textContent='Phòng đã đóng hoặc hết hạn.';
    $('onlineMessage').textContent='Phòng đã đóng hoặc hết hạn.';
   }else{$('onlineMessage').textContent='Mất kết nối. Đang thử lại…'}
- }
-},2000);
+ }finally{pollPending=false}
+},1500);
 document.addEventListener('keydown',e=>{
- if(e.target.matches('select,input,button'))return;
+ if(e.target.matches('select,input,button') || document.querySelector('dialog[open]'))return;
  if(e.key==='Backspace'){e.preventDefault();$('back').click()}
  else if(e.key==='Enter'){e.preventDefault();submit()}
- else if(/^[0-9]$/.test(e.key)){$('numberInput').focus();$('numberInput').value=e.key}
 });
 newGame();
 </script>

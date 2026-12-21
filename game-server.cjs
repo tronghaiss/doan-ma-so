@@ -30,7 +30,7 @@ function view(r,p) {
   const status=r.winner?'finished':r.players.length<2?'waiting':
     r.players.every(x=>x.secret)?'playing':'setting';
   return {code:r.code,config:r.config,role:p.role,revision:r.revision,status,
-    winner:r.winner,players:r.players.map(x=>({role:x.role,turns:x.history.length,ready:!!x.secret})),
+    winner:r.winner,turn:status==='playing'?r.turn:undefined,players:r.players.map(x=>({role:x.role,turns:x.history.length,ready:!!x.secret})),
     history:p.history,opponentHistory:other?other.history:[],ownSecret:p.secret||undefined,
     targetSecret:r.winner?other?.secret:undefined};
 }
@@ -56,7 +56,7 @@ async function api(req,res,action) {
       let code;
       do {code=crypto.randomBytes(3).toString('hex').toUpperCase()} while(rooms.has(code));
       const p={token:token(),role:'host',history:[],secret:null};
-      const r={code,config,players:[p],winner:null,revision:0,updated:now};
+      const r={code,config,players:[p],winner:null,turn: "host",revision:0,updated:now};
       rooms.set(code,r);
       return send(res,200,{token:p.token,state:view(r,p)});
     }
@@ -75,7 +75,7 @@ async function api(req,res,action) {
     if(action==='rematch') {
       if(p.role!=='host') throw new Error('Chỉ chủ phòng được mở ván mới.');
       if(r.players.length!==2) throw new Error('Cần đủ hai người.');
-      r.winner=null;r.players.forEach(x=>{x.history=[];x.secret=null});
+      r.winner=null;r.turn="host";r.players.forEach(x=>{x.history=[];x.secret=null});
       r.revision++;r.updated=now;
       return send(res,200,{state:view(r,p)});
     }
@@ -88,12 +88,14 @@ async function api(req,res,action) {
     if(action==='guess') {
       if(r.players.length!==2 || r.winner || !r.players.every(x=>x.secret))
         throw new Error('Cần hai người đặt mã và ván đang diễn ra.');
+      if(r.turn!==p.role) throw new Error('Chưa đến lượt bạn.');
       const g=data.guess;
       if(!validSequence(g,r.config)) throw new Error('Dãy số không hợp lệ.');
       const other=r.players.find(x=>x!==p);
       const colors=score(other.secret,g);
       p.history.unshift({guess:g,colors});
       if(colors.every(x=>x==='green')) r.winner=p.role;
+      else r.turn=other.role;
       r.revision++;r.updated=now;
       return send(res,200,{state:view(r,p)});
     }
