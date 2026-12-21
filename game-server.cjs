@@ -13,13 +13,10 @@ function configOf(c) {
     throw new Error('Cài đặt không hợp lệ.');
   return {size:c.size, low:c.low, high:c.high, repeat:c.repeat};
 }
-function makeSecret(c) {
-  const values = [];
-  while(values.length < c.size) {
-    const n = crypto.randomInt(c.low,c.high+1);
-    if(c.repeat || !values.includes(n)) values.push(n);
-  }
-  return values;
+function validSequence(g,c) {
+  return Array.isArray(g) && g.length===c.size &&
+    g.every(n=>Number.isInteger(n) && n>=c.low && n<=c.high) &&
+    (c.repeat || new Set(g).size===g.length);
 }
 function score(secret, guess) {
   const colors = guess.map((n,i)=>n===secret[i]?'green':'red');
@@ -29,10 +26,13 @@ function score(secret, guess) {
   return colors;
 }
 function view(r,p) {
-  return {code:r.code, config:r.config, role:p.role, revision:r.revision,
-    status:r.winner?'finished':r.players.length===2?'playing':'waiting',
-    winner:r.winner, players:r.players.map(x=>({role:x.role,turns:x.history.length})),
-    history:p.history, secret:r.winner?r.secret:undefined};
+  const other=r.players.find(x=>x!==p);
+  const status=r.winner?'finished':r.players.length<2?'waiting':
+    r.players.every(x=>x.secret)?'playing':'setting';
+  return {code:r.code,config:r.config,role:p.role,revision:r.revision,status,
+    winner:r.winner,players:r.players.map(x=>({role:x.role,turns:x.history.length,ready:!!x.secret})),
+    history:p.history,opponentHistory:other?other.history:[],ownSecret:p.secret||undefined,
+    targetSecret:r.winner?other?.secret:undefined};
 }
 function send(res,status,obj) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -55,8 +55,8 @@ async function api(req,res,action) {
       const config=configOf(data.config);
       let code;
       do {code=crypto.randomBytes(3).toString('hex').toUpperCase()} while(rooms.has(code));
-      const p={token:token(),role:'host',history:[]};
-      const r={code,config,secret:makeSecret(config),players:[p],winner:null,revision:0,updated:now};
+      const p={token:token(),role:'host',history:[],secret:null};
+      const r={code,config,players:[p],winner:null,revision:0,updated:now};
       rooms.set(code,r);
       return send(res,200,{token:p.token,state:view(r,p)});
     }
@@ -64,7 +64,7 @@ async function api(req,res,action) {
     if(!r || now-r.updated>TTL) throw new Error('Phòng không tồn tại hoặc đã hết hạn.');
     if(action==='join') {
       if(r.players.length>=2) throw new Error('Phòng đã đủ hai người.');
-      const p={token:token(),role:'guest',history:[]};
+      const p={token:token(),role:'guest',history:[],secret:null};
       r.players.push(p);r.revision++;r.updated=now;
       return send(res,200,{token:p.token,state:view(r,p)});
     }
@@ -75,16 +75,23 @@ async function api(req,res,action) {
     if(action==='rematch') {
       if(p.role!=='host') throw new Error('Chỉ chủ phòng được mở ván mới.');
       if(r.players.length!==2) throw new Error('Cần đủ hai người.');
-      r.secret=makeSecret(r.config);r.winner=null;r.players.forEach(x=>x.history=[]);
+      r.winner=null;r.players.forEach(x=>{x.history=[];x.secret=null});
       r.revision++;r.updated=now;
       return send(res,200,{state:view(r,p)});
     }
+    if(action==='set-secret') {
+      if(r.winner || p.secret) throw new Error('Mã đã được khóa.');
+      if(!validSequence(data.secret,r.config)) throw new Error('Mã bí mật không hợp lệ.');
+      p.secret=data.secret.slice();r.revision++;r.updated=now;
+      return send(res,200,{state:view(r,p)});
+    }
     if(action==='guess') {
-      if(r.players.length!==2 || r.winner) throw new Error('Ván chưa bắt đầu hoặc đã kết thúc.');
-      const g=data.guess,c=r.config;
-      if(!Array.isArray(g)||g.length!==c.size||g.some(n=>!Number.isInteger(n)||n<c.low||n>c.high)||
-          (!c.repeat && new Set(g).size!==g.length)) throw new Error('Dãy số không hợp lệ.');
-      const colors=score(r.secret,g);
+      if(r.players.length!==2 || r.winner || !r.players.every(x=>x.secret))
+        throw new Error('Cần hai người đặt mã và ván đang diễn ra.');
+      const g=data.guess;
+      if(!validSequence(g,r.config)) throw new Error('Dãy số không hợp lệ.');
+      const other=r.players.find(x=>x!==p);
+      const colors=score(other.secret,g);
       p.history.unshift({guess:g,colors});
       if(colors.every(x=>x==='green')) r.winner=p.role;
       r.revision++;r.updated=now;
@@ -95,7 +102,7 @@ async function api(req,res,action) {
 }
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://localhost');
-  const match=url.pathname.match(/^\/api\/(create|join|state|guess|rematch|leave)$/);
+  const match=url.pathname.match(/^\/api\/(create|join|state|guess|set-secret|rematch|leave)$/);
   if(req.method==='POST' && match) return void api(req,res,match[1]);
   if(req.method==='GET' && (url.pathname==='/' || url.pathname==='/game-doan-so.html')) {
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
