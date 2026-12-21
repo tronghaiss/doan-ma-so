@@ -212,6 +212,15 @@ body.online-mode main{max-width:960px}
 .wall-tools button[aria-pressed=true]{border-color:var(--bright);color:var(--bright)}
 .block-help{font-size:14px;color:#c2b398;line-height:1.5}
 @media(max-width:480px){#blockadeGame .panel{padding:10px}.wall-target{width:9%;height:9%}}
+
+.block-online{padding:10px 0;border-bottom:1px solid #51452e;margin-bottom:10px}
+#blockLobby{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#blockJoinForm{margin:0;flex:1;min-width:180px}
+#blockCode{min-width:70px}
+#blockRoomCode{color:var(--bright);letter-spacing:2px;user-select:all}
+#blockNetStatus:empty{display:none}
+#blockNetStatus{font-size:13px;margin:8px 0}
+#dragWall{touch-action:none;cursor:grab;user-select:none}#dragWall:active{cursor:grabbing}
 </style>
 </head>
 <body>
@@ -290,6 +299,20 @@ body.online-mode main{max-width:960px}
 <h1>Blockade 10×10</h1>
 <section class="panel">
 <div class="blockade-head"><span id="blockStatus" role="status" aria-live="polite"></span><button id="blockRestart">↻ Ván mới</button></div>
+<div class="block-online">
+<div id="blockLobby">
+<button id="blockCreate">◎ Tạo phòng online</button>
+<form id="blockJoinForm" class="number-form"><input id="blockCode" maxlength="6" placeholder="Mã phòng" aria-label="Mã phòng" required><button>Vào phòng</button></form>
+</div>
+<div id="blockRoom" hidden>
+<strong id="blockRoomCode"></strong> <button id="blockLeave">Rời phòng</button>
+</div>
+<p id="blockNetStatus" role="status"></p>
+</div>
+<div id="blockActions" class="wall-tools">
+<button id="chooseMove" aria-pressed="true">● Di chuyển</button>
+<button id="chooseWall" aria-pressed="false">▰ Đặt thanh</button>
+</div>
 <div class="block-board" id="blockBoard">
 <div class="block-cells" id="blockCells"></div>
 <svg class="block-walls" id="blockWalls" viewBox="0 0 100 100" aria-hidden="true"></svg>
@@ -298,13 +321,14 @@ body.online-mode main{max-width:960px}
 <div id="wallTools" class="wall-tools" hidden>
 <button id="wallHorizontal" aria-pressed="true">↔ Ngang</button>
 <button id="wallVertical" aria-pressed="false">↕ Dọc</button>
-<button id="blockUndo">↶ Đổi nước đi</button><button id="skipWall" hidden>Bỏ đặt thanh</button>
+<button id="dragWall" type="button" title="Kéo vào bàn để đặt thanh">⠿ Kéo thanh</button>
+
 </div>
 <p id="blockHint" class="block-help"></p>
 </section>
 <section class="panel block-help">
 <h2>Luật chơi</h2>
-Di chuyển quân đến ô sáng, sau đó chọn hướng và chạm một điểm trên bàn để đặt thanh chắn dài hai ô. Hai người luân phiên. Thanh chắn không giới hạn số lượng. Ai đến hàng đối diện trước sẽ thắng. Có thể nhảy thẳng qua quân đối phương khi ô phía sau còn trống và đường đi thông.
+Mỗi lượt chọn di chuyển một quân hoặc đặt một thanh chắn dài hai ô. Thanh chắn không giới hạn số lượng. Không được chặn hết đường đến đích của bất kỳ quân nào. Ai đến hàng đối diện trước sẽ thắng. Có thể nhảy thẳng qua quân đối phương nếu đường đi thông.
 </section>
 </main>
 <script>
@@ -622,88 +646,97 @@ document.addEventListener('keydown',e=>{
 newGame();
 </script>
 
+
 <script>
 (()=>{
- const $=id=>document.getElementById(id), N=10, NS='http://www.w3.org/2000/svg';
- let players, walls, turn, phase, orientation, previous, winner;
+ const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg';
  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
- const inside=(x,y)=>x>=0&&x<N&&y>=0&&y<N;
+ const inside=(x,y)=>x>=0&&x<10&&y>=0&&y<10;
  const edge=(a,b)=>a<b?a+':'+b:b+':'+a;
- const id=(x,y)=>y*N+x;
- const xy=n=>[n%N,Math.floor(n/N)];
- function wallEdges(w){
-  const {x,y,o}=w;
+ const id=(x,y)=>y*10+x, xy=n=>[n%10,Math.floor(n/10)];
+ let players,walls,turn,phase,orientation,winner,session=null,revision=-1,netStatus='local',busy=false,polling=false;
+ function wallEdges({x,y,o}){
   return o==='h'?[edge(id(x,y),id(x,y+1)),edge(id(x+1,y),id(x+1,y+1))]:
    [edge(id(x,y),id(x+1,y)),edge(id(x,y+1),id(x+1,y+1))];
  }
- function blocked(list=walls){return new Set(list.flatMap(wallEdges))}
- function neighbors(n,blocks){
-  const [x,y]=xy(n), out=[];
+ function blocks(list=walls){return new Set(list.flatMap(wallEdges))}
+ function neighbors(n,b){
+  const [x,y]=xy(n),out=[];
   for(const [dx,dy] of dirs){
-   const a=x+dx,b=y+dy;
-   if(inside(a,b)&&!blocks.has(edge(n,id(a,b))))out.push(id(a,b));
+   const a=x+dx,c=y+dy;if(inside(a,c)&&!b.has(edge(n,id(a,c))))out.push(id(a,c));
   }
   return out;
  }
- function reachable(start,goal,blocks){
-  const queue=[start],seen=new Set(queue);
-  for(let i=0;i<queue.length;i++){
-   const n=queue[i];if(xy(n)[1]===goal)return true;
-   for(const m of neighbors(n,blocks))if(!seen.has(m)){seen.add(m);queue.push(m)}
+ function reachable(start,goal,b){
+  const q=[start],seen=new Set(q);
+  for(let i=0;i<q.length;i++){
+   if(xy(q[i])[1]===goal)return true;
+   for(const n of neighbors(q[i],b))if(!seen.has(n)){seen.add(n);q.push(n)}
   }
   return false;
  }
  function validWall(w){
+  if(!w||!Number.isInteger(w.x)||!Number.isInteger(w.y)||w.x<0||w.x>8||w.y<0||w.y>8||!['h','v'].includes(w.o))return false;
   const e=new Set(wallEdges(w));
-  if(walls.some(old=>old.x===w.x&&old.y===w.y&&old.o!==w.o))return false;
-  if(walls.some(old=>wallEdges(old).some(k=>e.has(k))))return false;
-  const blocks=blocked([...walls,w]);
-  return reachable(players[0],9,blocks)&&reachable(players[1],0,blocks);
+  if(walls.some(v=>v.x===w.x&&v.y===w.y&&v.o!==w.o||wallEdges(v).some(k=>e.has(k))))return false;
+  const b=blocks([...walls,w]);
+  return reachable(players[0],9,b)&&reachable(players[1],0,b);
  }
  function moves(){
-  const blocks=blocked(),at=players[turn],other=players[1-turn],out=[];
-  for(const n of neighbors(at,blocks)){
+  const b=blocks(),at=players[turn],other=players[1-turn],out=[];
+  for(const n of neighbors(at,b)){
    if(n!==other){out.push(n);continue}
-   const [x,y]=xy(at),[a,b]=xy(other),tx=a+(a-x),ty=b+(b-y);
-   if(inside(tx,ty)&&!blocks.has(edge(other,id(tx,ty))))out.push(id(tx,ty));
+   const [x,y]=xy(at),[a,c]=xy(other),tx=a+(a-x),ty=c+(c-y);
+   if(inside(tx,ty)&&!b.has(edge(other,id(tx,ty))))out.push(id(tx,ty));
   }
   return out;
  }
+ function canAct(){return !busy&&winner===null&&(!session||netStatus==='playing'&&session.seat===turn)}
  function line(w,preview=false,valid=true){
   const l=document.createElementNS(NS,'line');
-  const x=w.o==='h'?w.x*10:(w.x+1)*10;
-  const y=w.o==='h'?(w.y+1)*10:w.y*10;
-  l.setAttribute('x1',x);l.setAttribute('y1',y);
-  l.setAttribute('x2',x+(w.o==='h'?20:0));l.setAttribute('y2',y+(w.o==='v'?20:0));
-  l.setAttribute('stroke',preview?(valid?'#f5d88c':'#f26771'):'#dbb669');
-  l.setAttribute('stroke-width',preview?'1.1':'1.5');l.setAttribute('stroke-linecap','round');
-  if(preview)l.setAttribute('opacity','.7');
-  return l;
+  const x=w.o==='h'?w.x*10:(w.x+1)*10,y=w.o==='h'?(w.y+1)*10:w.y*10;
+  for(const [k,v] of Object.entries({x1:x,y1:y,x2:x+(w.o==='h'?20:0),y2:y+(w.o==='v'?20:0),
+   stroke:preview?(valid?'#f5d88c':'#f26771'):'#dbb669','stroke-width':preview?1.1:1.5,'stroke-linecap':'round'}))l.setAttribute(k,v);
+  if(preview)l.setAttribute('opacity','.7');return l;
  }
  function drawWalls(preview=null,valid=true){
   $('blockWalls').replaceChildren(...walls.map(w=>line(w)));
   if(preview)$('blockWalls').append(line(preview,true,valid));
  }
- function wallOptions(){
-  const out=[];
-  for(let y=0;y<9;y++)for(let x=0;x<9;x++)out.push({x,y,o:orientation});
-  return out;
+ function apply(state){
+  if(!session||state.code!==session.code||state.revision<revision)return;
+  revision=state.revision;session.seat=state.seat;players=state.players;walls=state.walls;
+  turn=state.turn;winner=state.winner;netStatus=state.status;phase='move';render();
  }
- function endTurn(){turn=1-turn;phase='move';previous=null;render()}
- function moveTo(n){
-  if(phase!=='move'||!moves().includes(n))return;
-  previous=players[turn];players[turn]=n;
-  if(xy(n)[1]===(turn===0?9:0)){winner=turn;phase='done';render();return}
-  phase='wall';render();
+ async function request(action,data={}){
+  if(location.protocol==='file:')throw new Error('Mở game qua Render để chơi online.');
+  const r=await fetch('/api/blockade/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'Không kết nối được.');return j;
  }
- function place(w){
-  if(phase!=='wall'||!validWall(w))return;
-  walls.push(w);endTurn();
+ function auth(){return {code:session.code,token:session.token}}
+ async function act(action,data){
+  if(!canAct())return;
+  if(session){
+   busy=true;render();
+   try{const result=await request(action,{...auth(),...data});apply(result.state);$('blockNetStatus').textContent=''}
+   catch(e){$('blockNetStatus').textContent=e.message}
+   finally{busy=false;render()}
+  }else{
+   if(action==='move'){
+    if(!moves().includes(data.cell))return;
+    players[turn]=data.cell;if(xy(data.cell)[1]===(turn===0?9:0))winner=turn;
+   }else{
+    if(!validWall(data.wall))return;
+    walls.push(data.wall);
+   }
+   if(winner===null)turn=1-turn;
+   phase='move';render();
+  }
  }
  function render(){
-  const cells=$('blockCells'),targets=$('wallTargets');
+  const cells=$('blockCells'),targets=$('wallTargets'),active=canAct();
   cells.replaceChildren();targets.replaceChildren();drawWalls();
-  const legal=new Set(phase==='move'?moves():[]);
+  const legal=new Set(active&&phase==='move'?moves():[]);
   for(let n=0;n<100;n++){
    const [x,y]=xy(n),b=document.createElement('button');b.type='button';
    b.className='block-cell'+(legal.has(n)?' legal':'')+(y===9?' goal-a':'')+(y===0?' goal-b':'');
@@ -713,46 +746,111 @@ newGame();
     const t=document.createElement('span');t.className='block-token '+(owner===0?'token-a':'token-b');
     t.textContent=owner+1;b.append(t);b.setAttribute('aria-label','Quân '+(owner+1));
    }
-   b.onclick=()=>moveTo(n);cells.append(b);
+   b.onclick=()=>{if(phase==='move'&&legal.has(n))act('move',{cell:n})};cells.append(b);
   }
-  $('blockStatus').textContent=phase==='done'?'🏆 Người '+(winner+1)+' thắng!':
-   'Người '+(turn+1)+' · '+(phase==='move'?'Di chuyển':'Đặt thanh');
-  $('blockHint').textContent=phase==='done'?'Nhấn Ván mới để chơi tiếp.':
-   phase==='move'?'Chọn một ô sáng để di chuyển.':'Chọn hướng rồi chạm một điểm để đặt thanh chắn.';
-  $('wallTools').hidden=phase!=='wall';targets.hidden=phase!=='wall';
+  $('blockStatus').textContent=winner!==null?'🏆 Người '+(winner+1)+' thắng!':
+   session&&netStatus==='waiting'?'Đang chờ người thứ hai…':
+   'Lượt người '+(turn+1)+(session?(session.seat===turn?' · Bạn':' · Đối thủ'):'');
+  $('blockHint').textContent=winner!==null?'Nhấn Ván mới để chơi tiếp.':
+   session&&netStatus==='waiting'?'Gửi mã phòng cho bạn chơi.':
+   !active?'Chờ đến lượt bạn.':phase==='move'?'Chọn ô sáng để di chuyển hoặc chọn Đặt thanh.':'Kéo thanh vào bàn hoặc chạm một điểm để đặt.';
+  $('chooseMove').disabled=$('chooseWall').disabled=!active;
+  $('chooseMove').setAttribute('aria-pressed',String(phase==='move'));
+  $('chooseWall').setAttribute('aria-pressed',String(phase==='wall'));
+  $('wallTools').hidden=targets.hidden=phase!=='wall'||!active;
   $('wallHorizontal').setAttribute('aria-pressed',String(orientation==='h'));
   $('wallVertical').setAttribute('aria-pressed',String(orientation==='v'));
-  if(phase==='wall'){
-   const anyWall=['h','v'].some(o=>{
-    for(let y=0;y<9;y++)for(let x=0;x<9;x++)if(validWall({x,y,o}))return true;
-    return false;
-   });
-   $('skipWall').hidden=anyWall;
-   if(!anyWall)$('blockHint').textContent='Không còn vị trí hợp lệ. Bạn có thể bỏ đặt thanh.';
-   for(const w of wallOptions()){
-    const ok=validWall(w),b=document.createElement('button');b.type='button';b.className='wall-target';
-    b.style.left=(w.x+1)*10+'%';b.style.top=(w.y+1)*10+'%';
-    b.setAttribute('aria-label','Đặt thanh '+(w.o==='h'?'ngang':'dọc')+' tại '+(w.x+1)+', '+(w.y+1));
+  $('blockLobby').hidden=!!session;$('blockRoom').hidden=!session;
+  $('blockRoomCode').textContent=session?'Mã phòng '+session.code:'';
+  $('blockRestart').disabled=!!session&&session.seat!==0;
+  if(phase==='wall'&&active){
+   for(let y=0;y<9;y++)for(let x=0;x<9;x++){
+    const w={x,y,o:orientation},ok=validWall(w),b=document.createElement('button');
+    b.type='button';b.className='wall-target';b.style.left=(x+1)*10+'%';b.style.top=(y+1)*10+'%';
+    b.setAttribute('aria-label','Đặt thanh '+(orientation==='h'?'ngang':'dọc')+' tại '+(x+1)+', '+(y+1));
     b.setAttribute('aria-disabled',String(!ok));
-    b.onmouseenter=b.onfocus=()=>drawWalls(w,ok);
-    b.onmouseleave=b.onblur=()=>drawWalls();
-    b.onclick=()=>{if(ok)place(w);else $('blockHint').textContent='Không thể đặt thanh ở đây.'};
+    b.onmouseenter=b.onfocus=()=>drawWalls(w,ok);b.onmouseleave=b.onblur=()=>drawWalls();
+    b.onclick=()=>{if(ok)act('wall',{wall:w});else $('blockHint').textContent='Không thể đặt thanh ở đây.'};
     targets.append(b);
    }
   }
  }
- function reset(){
-  players=[id(4,0),id(5,9)];walls=[];turn=0;phase='move';orientation='h';previous=null;winner=null;render();
+ let drag=null;
+ const handle=$('dragWall');
+ function dragPosition(e){
+  const rect=$('blockBoard').getBoundingClientRect();
+  if(!rect.width||!rect.height||e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)return null;
+  const clamp=n=>Math.max(0,Math.min(8,n));
+  return {x:clamp(Math.round((e.clientX-rect.left)/rect.width*10)-1),
+   y:clamp(Math.round((e.clientY-rect.top)/rect.height*10)-1),o:orientation};
  }
+ handle.onpointerdown=e=>{
+  if(!canAct()||phase!=='wall'||e.button!==0)return;
+  e.preventDefault();drag=e.pointerId;handle.setPointerCapture(e.pointerId);
+ };
+ handle.onpointermove=e=>{
+  if(drag!==e.pointerId)return;
+  const w=dragPosition(e);drawWalls(w,w?validWall(w):true);
+ };
+ function finishDrag(e,cancel=false){
+  if(drag!==e.pointerId)return;
+  const w=cancel?null:dragPosition(e);drag=null;
+  if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);
+  drawWalls();
+  if(w&&validWall(w))act('wall',{wall:w});
+  else if(w)$('blockHint').textContent='Không thể đặt thanh ở đây.';
+ }
+ handle.onpointerup=e=>finishDrag(e);
+ handle.onpointercancel=e=>finishDrag(e,true);
+ handle.onlostpointercapture=()=>{drag=null;drawWalls()};
+ function reset(){
+  players=[4,95];walls=[];turn=0;phase='move';orientation='h';winner=null;render();
+ }
+ $('chooseMove').onclick=()=>{if(canAct()){phase='move';render()}};
+ $('chooseWall').onclick=()=>{if(canAct()){phase='wall';render()}};
  $('wallHorizontal').onclick=()=>{orientation='h';render()};
  $('wallVertical').onclick=()=>{orientation='v';render()};
- $('blockUndo').onclick=()=>{if(phase==='wall'&&previous!==null){players[turn]=previous;previous=null;phase='move';render()}};
- $('blockRestart').onclick=reset;
- $('skipWall').onclick=()=>{
-  if(phase!=='wall')return;
-  for(const o of ['h','v'])for(let y=0;y<9;y++)for(let x=0;x<9;x++)if(validWall({x,y,o}))return;
-  endTurn();
+ $('blockCreate').onclick=async()=>{
+  if(busy||session)return;busy=true;
+  try{const r=await request('create');session={code:r.state.code,token:r.token};revision=-1;apply(r.state);$('blockNetStatus').textContent='Gửi mã phòng cho bạn chơi.'}
+  catch(e){$('blockNetStatus').textContent=e.message}
+  finally{busy=false;render()}
  };
+ $('blockJoinForm').onsubmit=async e=>{
+  e.preventDefault();if(busy||session)return;busy=true;
+  try{const r=await request('join',{code:$('blockCode').value.trim().toUpperCase()});
+   session={code:r.state.code,token:r.token};revision=-1;apply(r.state);$('blockNetStatus').textContent='Đã vào phòng.'}
+  catch(e){$('blockNetStatus').textContent=e.message}
+  finally{busy=false;render()}
+ };
+ function disconnect(){session=null;revision=-1;netStatus='local';reset()}
+ $('blockLeave').onclick=async()=>{
+  if(!session||busy)return;busy=true;
+  try{await request('leave',auth())}catch(e){}
+  busy=false;disconnect();$('blockNetStatus').textContent='Đã rời phòng.';
+ };
+ $('blockRestart').onclick=async()=>{
+  if(busy)return;
+  if(!session){reset();return}
+  busy=true;
+  try{const r=await request('rematch',auth());apply(r.state);$('blockNetStatus').textContent='Ván mới.'}
+  catch(e){$('blockNetStatus').textContent=e.message}
+  finally{busy=false;render()}
+ };
+ setInterval(async()=>{
+  if(!session||busy||polling)return;
+  const current=session;polling=true;
+  try{
+   const r=await request('state',auth());
+   if(session===current&&!busy&&r.state.revision!==revision){apply(r.state);$('blockNetStatus').textContent=''}
+  }catch(e){
+   if(session===current){
+    if(e.message.includes('Phòng không tồn tại')||e.message.includes('Phiên chơi không hợp lệ')){
+     disconnect();$('blockNetStatus').textContent='Phòng đã đóng hoặc hết hạn.';
+    }else $('blockNetStatus').textContent='Mất kết nối. Đang thử lại…';
+   }
+  }finally{polling=false}
+ },1500);
  function mode(block){
   $('numberGame').hidden=block;$('blockadeGame').hidden=!block;
   $('modeNumber').setAttribute('aria-pressed',String(!block));
@@ -762,6 +860,7 @@ newGame();
  reset();
 })();
 </script>
+
 </body>
 </html>
 
