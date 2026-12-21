@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đoán Mã Số</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10111c;color:#f5f4ff;font:16px system-ui,sans-serif;min-height:100vh;background-image:radial-gradient(ellipse at 50% 0%,#302653 0%,transparent 55%)}main{max-width:560px;margin:auto;padding:38px 16px 48px}h1{font-size:clamp(34px,8vw,54px);letter-spacing:-2px;text-align:center;margin:0 0 18px;line-height:1.1}.legend{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:24px}.legend span{font-size:12px;font-weight:700;padding:6px 10px;border-radius:20px}.green{background:#31d58b;color:#082a1b}.yellow{background:#ffd35c;color:#392800}.red{background:#ff6377;color:#380b13}.panel{background:#1c1d30;border:1px solid #383952;border-radius:22px;padding:20px;margin:14px 0;box-shadow:0 10px 35px #0003}.settings,.actions,.stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.settings{justify-content:center;color:#bdbbd3;font-size:13px}.settings label{display:flex;align-items:center;gap:6px}select,button{font:inherit;border-radius:12px;border:1px solid #41435f;padding:10px 14px;color:#f5f4ff;background:#292a43}button{cursor:pointer;font-weight:700}button:hover{filter:brightness(1.2)}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #b3a1ff;outline-offset:2px}.primary{background:#9b80ff;color:#17102f;border-color:#b39fff}.slots,.tiles{display:flex;gap:7px;justify-content:center}.slot{width:clamp(34px,11vw,60px);height:clamp(44px,13vw,66px);display:grid;place-items:center;border-radius:12px;font-size:clamp(24px,6vw,34px);font-weight:800;background:#111322;border:2px solid #42435d}.slot.active{border-color:#a58cff;box-shadow:0 0 16px #9b80ff35}.keypad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0}.keypad button{font-size:22px;padding:11px 3px;background:#292a43}.actions>*{flex:1}.stats{justify-content:space-between;color:#bdbbd3;font-size:13px;margin-bottom:16px}.stats strong{color:white}.status{min-height:22px;text-align:center;color:#c5bddf;font-size:14px;margin:12px 0}.history{display:grid;gap:8px}.entry{display:flex;align-items:center;gap:10px;background:#151626;padding:10px;border-radius:12px}.entry .tiles{justify-content:flex-start;flex:1;gap:5px}.tile{width:34px;height:36px;display:grid;place-items:center;border-radius:8px;font-size:19px;font-weight:800}.index,.counts,.empty{color:#aaa8c2;font-size:12px}.index{min-width:22px}.counts{white-space:nowrap}.empty{text-align:center;padding:6px}.win{color:#31d58b}h2{font-size:17px;margin:0 0 12px}.muted{font-size:13px;padding:7px 10px}input{accent-color:#9b80ff} @media(max-width:380px){.panel{padding:12px}.counts{font-size:10px}.tile{width:27px}.entry{gap:5px}}
+
+/* Align each result digit with the corresponding input slot. */
+.entry{display:grid;grid-template-columns:1fr auto;gap:6px 8px;padding:8px 0;background:transparent;border-bottom:1px solid #383952;border-radius:0}
+.entry .index{grid-column:1;grid-row:1}
+.entry .counts{grid-column:2;grid-row:1}
+.entry .tiles{grid-column:1 / -1;grid-row:2;justify-content:center;gap:7px}
+.entry .tile{width:clamp(34px,11vw,60px);height:clamp(44px,13vw,66px);font-size:clamp(24px,6vw,34px);border-radius:12px}
+
+.range-settings{display:flex;gap:10px;width:100%;justify-content:center}
+.range-settings input{width:90px}
+input[type=number]{font:inherit;background:#292a43;color:#f5f4ff;border:1px solid #41435f;border-radius:10px;padding:9px}
+.number-form{display:flex;gap:8px;margin:12px 0}
+.number-form input{min-width:0;flex:1}
+#rangeError{width:100%;text-align:center;color:#ff8795}
+#rangeError:empty{display:none}
+.slots,.entry .tiles{display:grid;grid-template-columns:repeat(var(--size,4),minmax(0,60px));gap:7px;width:100%;justify-content:center}
+.slot,.entry .tile{width:100%;min-width:0;height:clamp(40px,12vw,66px);font-size:clamp(12px,3.8vw,28px)}
+.keypad:empty{display:none}
+.keypad button{font-size:18px}
+
+/* Black and gold theme */
+:root{color-scheme:dark;--gold:#d8b46b;--bright:#f5d993;--line:#66512d;--surface:#171715;--text:#f4ead5}
+body{color:var(--text);background-color:#090909;background-image:radial-gradient(ellipse at 50% -12%,#3b3020 0%,#17140f 32%,transparent 65%),linear-gradient(145deg,#101010,#080808 70%);background-attachment:fixed}
+main{padding-top:42px}
+h1{font-family:Georgia,'Times New Roman',serif;font-weight:500;letter-spacing:-1.8px;color:#f6d68c;text-shadow:0 2px 20px #c7984938;margin-bottom:20px}
+h1::after{content:"";display:block;width:76px;height:1px;margin:13px auto 0;background:linear-gradient(90deg,transparent,#d9b369,transparent)}
+.panel{background:linear-gradient(150deg,#22211d,#151513 65%);border:1px solid #51452e;border-radius:18px;box-shadow:0 12px 32px #0008,inset 0 1px #f8da8620}
+.legend{gap:7px;margin-bottom:22px}
+.legend span{border:1px solid #ffffff25;box-shadow:0 2px 8px #0005}
+.green{background:linear-gradient(145deg,#54df9c,#26b978);color:#072b1a}
+.yellow{background:linear-gradient(145deg,#ffe18a,#edb943);color:#352400}
+.red{background:linear-gradient(145deg,#ff8290,#dc455b);color:#350c14}
+.slot{background:linear-gradient(145deg,#25231e,#10100f);border:1px solid #685538;color:#f8e7bf;box-shadow:inset 0 1px 4px #0008}
+.slot.active{border-color:var(--bright);box-shadow:0 0 0 1px #d8b46b55,0 0 16px #d8b46b30}
+button,select,input[type=number]{background:linear-gradient(145deg,#292720,#1b1a17);border:1px solid #594b32;color:var(--text)}
+button:hover{border-color:var(--gold);filter:brightness(1.12)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--bright);outline-offset:3px}
+.keypad button{background:linear-gradient(145deg,#302b20,#1b1915);color:#f3dfb1;border-color:#58492d;box-shadow:inset 0 1px #e7c68220,0 2px 4px #0004}
+.primary{background:linear-gradient(135deg,#f9df9c,#c39a4c 55%,#e6c477);color:#231807;border-color:#f3d18a;box-shadow:0 3px 12px #bd8c3b30}
+.stats,.settings,.status,small,.index,.counts,.empty{color:#bcb09a}
+.stats strong,#state{color:var(--bright)}
+#state.win{color:#54df9c}
+h2{color:#e6c784;font-family:Georgia,'Times New Roman',serif;font-weight:500;letter-spacing:.2px}
+.entry{border-bottom-color:#483e2a}
+.entry .tile{border:1px solid #ffffff35;box-shadow:0 3px 8px #0005}
+input{accent-color:var(--gold)}
+#rangeError{color:#ff8795}
+
+/* Animated black and gold accents */
+@property --rgb-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes rgb-border{to{--rgb-angle:360deg}}
+@keyframes rgb-shine{to{background-position:200% 50%}}
+main > section.panel:first-of-type{
+ border:3px solid transparent;
+ background:linear-gradient(150deg,#22211d,#151513 65%) padding-box,
+ conic-gradient(from var(--rgb-angle),
+ #25231f 0deg,#25231f 245deg,#47391f 275deg,
+ #9b7029 293deg,#e5b652 306deg,#fff4c4 313deg,
+ #e5b652 320deg,#775420 331deg,#25231f 348deg,#25231f 360deg) border-box;
+ animation:rgb-border 5s linear infinite;
+ box-shadow:0 12px 32px #0008;
+}
+h1::after{
+ width:110px;height:2px;
+ background:linear-gradient(90deg,#30291c 0%,#30291c 35%,#a57b33 44%,#fff1b9 50%,#a57b33 56%,#30291c 65%,#30291c 100%);
+ background-size:200% 100%;
+ animation:rgb-shine 3s linear infinite;
+}
+.primary:hover{box-shadow:0 0 18px #d8b46b70,0 0 26px #d8b46b45}
+@media(prefers-reduced-motion:reduce){
+ main > section.panel:first-of-type,h1::after{animation:none}
+}
+
+main > section.panel:first-of-type{position:relative;isolation:isolate}
+main > section.panel:first-of-type::before{
+ content:"";position:absolute;inset:-5px;border-radius:22px;padding:4px;
+ background:conic-gradient(from var(--rgb-angle),transparent 0deg 270deg,#9b702955 292deg,#ffe59dcc 313deg,#9b702955 330deg,transparent 350deg 360deg);
+ mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+ mask-composite:exclude;filter:blur(5px);pointer-events:none;
+ animation:rgb-border 5s linear infinite;
+}
+@media(prefers-reduced-motion:reduce){main > section.panel:first-of-type::before{animation:none}}
+
+/* Moving gold ambient light */
+body{position:relative;isolation:isolate;overflow-x:hidden}
+main{position:relative;z-index:1}
+body::before,body::after{content:"";position:fixed;pointer-events:none;z-index:-1}
+body::before{
+ inset:-25%;
+ background:
+ radial-gradient(ellipse at 25% 35%,#a779302b 0%,transparent 32%),
+ radial-gradient(ellipse at 75% 65%,#d3a34c22 0%,transparent 30%),
+ radial-gradient(ellipse at 55% 10%,#80632a25 0%,transparent 28%);
+ animation:gold-ambient 18s ease-in-out infinite alternate;
+}
+body::after{
+ inset:0;
+ background:repeating-linear-gradient(120deg,transparent 0 75px,#d9ad5710 76px 77px,transparent 78px 150px);
+ mask-image:linear-gradient(90deg,#000,transparent 42%,transparent 58%,#000);
+ opacity:.7;
+ animation:gold-lines 22s ease-in-out infinite alternate;
+}
+@keyframes gold-ambient{
+ 0%{transform:translate(-5%,-3%) rotate(-5deg) scale(1)}
+ 50%{transform:translate(4%,2%) rotate(3deg) scale(1.08)}
+ 100%{transform:translate(-1%,6%) rotate(8deg) scale(1.03)}
+}
+@keyframes gold-lines{
+ from{background-position:0 0;opacity:.35}
+ to{background-position:140px 0;opacity:.75}
+}
+@media(prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
+
+.toolbar{display:flex;justify-content:center;gap:8px;margin:-4px 0 16px}
+#settingsOpen{font-size:21px;line-height:1;padding:8px 13px}
+dialog{width:min(440px,calc(100% - 28px));max-height:85vh;overflow:auto;color:var(--text);background:linear-gradient(145deg,#24211b,#151513);border:1px solid #756039;border-radius:18px;padding:20px;box-shadow:0 20px 65px #000b}
+dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.dialog-head h2{margin:0;font-size:22px}
+.dialog-head button{padding:6px 10px}
+dialog p{color:#c9bca2;line-height:1.5}
+#activeCode{color:var(--bright);font-size:22px;letter-spacing:3px;user-select:all}
+#onlineMessage{color:#e5c781}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Đoán Mã Số</h1>
+<div class="toolbar"><button id="onlineOpen">◎ Chơi online</button><button id="settingsOpen" aria-label="Cài đặt ván chơi" title="Cài đặt">⚙</button></div>
+<div class="legend" aria-label="Màu gợi ý">
+<span class="green">Đúng vị trí</span><span class="yellow">Sai vị trí</span><span class="red">Sai số</span>
+</div>
+<section class="panel">
+<div class="stats"><span>Lượt đoán <strong id="turn">0</strong></span><span id="state">Đang chơi</span></div>
+<div class="slots" id="slots"></div>
+<div class="history-area" style="margin:14px 0">
+<h2>Lịch sử</h2>
+<div class="history" id="history"><div class="empty">Chưa có lượt đoán.</div></div>
+</div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<form id="numberForm" class="number-form">
+<input id="numberInput" type="number" inputmode="numeric" step="1" placeholder="Nhập số" aria-label="Nhập một số" required>
+<button type="submit">Thêm số</button>
+</form>
+<div class="keypad" id="keys"></div>
+<div class="actions"><button id="clear">Xóa hết</button><button id="back" aria-label="Xóa một số">⌫</button><button id="submit" class="primary">Đoán ↵</button></div>
+</section>
+<dialog id="settingsDialog">
+<div class="dialog-head"><h2>Cài đặt ván chơi</h2><button data-close="settingsDialog" aria-label="Đóng">✕</button></div>
+<div class="settings">
+<label>Số ô <select id="length"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<label><input type="checkbox" id="repeat"> Lặp số</label>
+<div class="range-settings">
+<label>Từ <input type="number" id="min" min="0" max="9999" step="1" value="0"></label>
+<label>Đến <input type="number" id="max" min="0" max="9999" step="1" value="20"></label>
+</div>
+<small>Chọn thông số rồi nhấn Áp dụng &amp; ván mới.</small>
+<div id="rangeError" role="alert"></div>
+<button id="restart" class="muted">Áp dụng &amp; ván mới</button>
+</div>
+
+</dialog>
+<dialog id="onlineDialog">
+<div class="dialog-head"><h2>Chơi online</h2><button data-close="onlineDialog" aria-label="Đóng">✕</button></div>
+<div id="lobby">
+<p>Tạo phòng theo cài đặt hiện tại hoặc nhập mã phòng của bạn chơi.</p>
+<button id="createRoom" class="primary">Tạo phòng</button>
+<form id="joinForm" class="number-form"><input id="roomCode" maxlength="6" placeholder="Mã phòng" autocomplete="off" required aria-label="Mã phòng"><button>Vào phòng</button></form>
+</div>
+<div id="roomInfo" hidden>
+<p>Mã phòng <strong id="activeCode"></strong></p>
+<p id="roomStatus"></p>
+<div class="actions"><button id="rematch">Ván mới</button><button id="leaveRoom">Rời phòng</button></div>
+</div>
+<p id="onlineMessage" role="status"></p>
+</dialog>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let secret=[], guess=[], turns=0, finished=false, size=4, allowRepeat=false, low=0, high=20;
+function evaluate(secret,guess){
+ const result=Array(guess.length).fill('red'), remaining=new Map();
+ for(let i=0;i<guess.length;i++){
+  if(guess[i]===secret[i]) result[i]='green';
+  else remaining.set(secret[i],(remaining.get(secret[i])||0)+1);
+ }
+ for(let i=0;i<guess.length;i++){
+  if(result[i]!=='green' && remaining.get(guess[i])>0){
+   result[i]='yellow';remaining.set(guess[i],remaining.get(guess[i])-1);
+  }
+ }
+ return result;
+}
+function render(){
+ document.documentElement.style.setProperty('--size',size);
+ $('slots').replaceChildren();
+ for(let i=0;i<size;i++){
+  const el=document.createElement('div');el.className='slot'+(!finished&&i===guess.length?' active':'');
+  el.textContent=guess[i]??'·';$('slots').append(el);
+ }
+ $('turn').textContent=turns;
+ $('state').textContent=finished?'Đã giải!':'Đang chơi';
+ $('state').className=finished?'win':'';
+ $('keys').replaceChildren();
+ if(high-low<30){
+  for(let n=low;n<=high;n++){
+   const b=document.createElement('button');b.textContent=n;b.disabled=finished||guess.length>=size;
+   b.onclick=()=>add(n);$('keys').append(b);
+  }
+ }
+ $('numberInput').min=low;$('numberInput').max=high;
+ $('numberInput').disabled=finished||guess.length>=size;
+ $('numberForm').querySelector('button').disabled=finished||guess.length>=size;
+ $('submit').disabled=finished;$('back').disabled=finished;$('clear').disabled=finished;
+}
+function newGame(){
+ const minText=$('min').value, maxText=$('max').value;
+ const min=Number(minText),max=Number(maxText),length=Number($('length').value),repeat=$('repeat').checked;
+ if(!minText||!maxText||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max>9999||max<min||(!repeat&&max-min+1<length)){
+  $('rangeError').textContent='Chọn khoảng 0–9999, đủ '+length+' số nếu không lặp.';return;
+ }
+ $('rangeError').textContent='';
+ low=min;high=max;size=length;allowRepeat=repeat;secret=[];
+ while(secret.length<size){
+  const n=low+Math.floor(Math.random()*(high-low+1));
+  if(allowRepeat||!secret.includes(n))secret.push(n);
+ }
+ guess=[];turns=0;finished=false;$('numberInput').value='';
+ $('history').innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
+ $('status').textContent='Chọn '+size+' số từ '+low+' đến '+high+'.';
+ render();
+}
+function add(n){
+ if(finished||guess.length>=size)return;
+ if(!Number.isInteger(n)||n<low||n>high){$('status').textContent='Số phải từ '+low+' đến '+high+'.';return}
+ if(!allowRepeat&&guess.includes(n)){$('status').textContent='Số này đã được chọn.';return}
+ guess.push(n);$('numberInput').value='';
+ $('status').textContent=guess.length===size?'Nhấn Đoán để kiểm tra.':'Chọn tiếp một số.';
+ render();
+}
+function appendHistory(g,colors,turnNumber){
+ const row=document.createElement('div');row.className='entry';
+ const index=document.createElement('span');index.className='index';index.textContent='#'+turnNumber;row.append(index);
+ const tiles=document.createElement('div');tiles.className='tiles';
+ const labels={green:'Đúng vị trí',yellow:'Sai vị trí',red:'Sai số'};
+ colors.forEach((c,i)=>{const t=document.createElement('span');t.className='tile '+c;t.textContent=g[i];t.title=labels[c];t.setAttribute('aria-label',g[i]+' '+labels[c]);tiles.append(t)});
+ row.append(tiles);
+ const count=document.createElement('span');count.className='counts';count.textContent=colors.filter(c=>c==='green').length+' xanh · '+colors.filter(c=>c==='yellow').length+' vàng';row.append(count);
+ if(turnNumber===1)$('history').replaceChildren();
+ $('history').prepend(row);
+}
+function offlineSubmit(){
+ if(finished)return;
+ if(guess.length!==size){$('status').textContent='Hãy chọn đủ '+size+' số.';return}
+ const colors=evaluate(secret,guess);turns++;
+ appendHistory(guess,colors,turns);
+ if(colors.every(c=>c==='green')){finished=true;$('status').textContent='Chính xác! Mã '+secret.join(' – ')+' sau '+turns+' lượt.'}
+ else{$('status').textContent='Chưa đúng. Hãy thử lại.';guess=[]}
+ render();
+}
+let session=null, onlineState=null, busy=false;
+async function request(action,data={}){
+ if(location.protocol==='file:') throw new Error('Hãy mở game qua máy chủ Node.js để chơi online.');
+ const response=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const result=await response.json();
+ if(!response.ok) throw new Error(result.error||'Không kết nối được máy chủ.');
+ return result;
+}
+function auth(){return {code:session.code,token:session.token}}
+function updateRoom(state){
+ if(!session || state.code!==session.code || (onlineState && state.revision<onlineState.revision))return;
+ const changed=!onlineState || state.revision!==onlineState.revision;
+ const previous=onlineState;
+ onlineState=state;
+ size=state.config.size;low=state.config.low;high=state.config.high;allowRepeat=state.config.repeat;
+ $('lobby').hidden=true;$('roomInfo').hidden=false;$('activeCode').textContent=state.code;
+ $('roomStatus').textContent=state.status==='waiting'?'Đang chờ người thứ hai…':state.status==='finished'?'Ván đã kết thúc.':'Đã kết nối 2 người.';
+ $('rematch').disabled=state.role!=='host'||state.status==='waiting';
+ $('settingsOpen').disabled=true;
+ $('onlineOpen').textContent='◎ Phòng '+state.code;
+ if(changed){
+  if(previous && previous.status==='finished' && state.status==='playing')guess=[];
+  if(previous && previous.history.length>state.history.length)guess=[];
+  turns=state.history.length;finished=state.status==='finished';
+  $('history').replaceChildren();
+  if(!turns)$('history').innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
+  state.history.slice().reverse().forEach((h,i)=>appendHistory(h.guess,h.colors,i+1));
+  $('status').textContent=state.status==='waiting'?'Chờ bạn chơi vào phòng.':
+    state.status==='finished'?(state.winner===state.role?'Bạn thắng! ':'Bạn chơi đã thắng. ')+'Mã '+state.secret.join(' – '):
+    'Đang chơi online · '+low+'–'+high;
+  render();
+ }
+}
+async function submit(){
+ if(!session){offlineSubmit();return}
+ if(busy||finished)return;
+ if(onlineState?.status!=='playing'){$('status').textContent='Chờ bạn chơi vào phòng.';return}
+ if(guess.length!==size){$('status').textContent='Hãy chọn đủ '+size+' số.';return}
+ busy=true;
+ try{
+  const result=await request('guess',{...auth(),guess});
+  guess=[];updateRoom(result.state);render();
+ }catch(e){$('status').textContent=e.message}
+ finally{busy=false}
+}
+$('numberForm').onsubmit=e=>{e.preventDefault();if($('numberInput').value!=='')add(Number($('numberInput').value))};
+$('submit').onclick=submit;
+$('back').onclick=()=>{if(!finished){guess.pop();render()}};
+$('clear').onclick=()=>{if(!finished){guess=[];render()}};
+$('settingsOpen').onclick=()=>$('settingsDialog').showModal();
+$('onlineOpen').onclick=()=>$('onlineDialog').showModal();
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+$('restart').onclick=()=>{
+ newGame();
+ if(!$('rangeError').textContent)$('settingsDialog').close();
+};
+function currentConfig(){
+ return {size,low,high,repeat:allowRepeat};
+}
+$('createRoom').onclick=async()=>{
+ if(busy)return;busy=true;
+ try{
+  const result=await request('create',{config:currentConfig()});
+  session={code:result.state.code,token:result.token};onlineState=null;guess=[];
+  updateRoom(result.state);$('onlineMessage').textContent='Gửi mã phòng cho bạn chơi.';
+ }catch(e){$('onlineMessage').textContent=e.message}
+ finally{busy=false}
+};
+$('joinForm').onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;
+ try{
+  const result=await request('join',{code:$('roomCode').value.trim().toUpperCase()});
+  session={code:result.state.code,token:result.token};onlineState=null;guess=[];
+  updateRoom(result.state);$('onlineMessage').textContent='Đã vào phòng.';
+ }catch(err){$('onlineMessage').textContent=err.message}
+ finally{busy=false}
+};
+function disconnect(){
+ session=null;onlineState=null;guess=[];
+ $('lobby').hidden=false;$('roomInfo').hidden=true;
+ $('settingsOpen').disabled=false;$('onlineOpen').textContent='◎ Chơi online';
+ newGame();
+}
+$('leaveRoom').onclick=async()=>{
+ if(!session||busy)return;busy=true;
+ try{await request('leave',auth())}catch(e){}
+ disconnect();$('onlineMessage').textContent='Đã rời phòng.';busy=false;
+};
+$('rematch').onclick=async()=>{
+ if(!session||busy)return;busy=true;
+ try{const result=await request('rematch',auth());guess=[];updateRoom(result.state);render();$('onlineDialog').close()}
+ catch(e){$('onlineMessage').textContent=e.message}
+ finally{busy=false}
+};
+setInterval(async()=>{
+ if(!session||busy)return;
+ const current=session;
+ try{const result=await request('state',auth());if(session===current&&!busy)updateRoom(result.state)}
+ catch(e){
+  if(session!==current)return;
+  if(e.message.includes('Phòng không tồn tại')||e.message.includes('Phiên chơi không hợp lệ')){
+   disconnect();$('status').textContent='Phòng đã đóng hoặc hết hạn.';
+   $('onlineMessage').textContent='Phòng đã đóng hoặc hết hạn.';
+  }else{$('onlineMessage').textContent='Mất kết nối. Đang thử lại…'}
+ }
+},2000);
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('select,input,button'))return;
+ if(e.key==='Backspace'){e.preventDefault();$('back').click()}
+ else if(e.key==='Enter'){e.preventDefault();submit()}
+ else if(/^[0-9]$/.test(e.key)){$('numberInput').focus();$('numberInput').value=e.key}
+});
+newGame();
+</script>
+</body>
+</html>
+
+

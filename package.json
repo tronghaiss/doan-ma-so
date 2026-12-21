@@ -1,0 +1,7 @@
+{
+  "name": "doan-ma-so",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {"start": "node game-server.cjs"},
+  "engines": {"node": ">=18"}
+}
