@@ -186,10 +186,40 @@ body.online-mode main{max-width:960px}
 .game-settings legend,.lobby-settings legend{color:var(--bright);font-family:Georgia,serif;padding:0 7px}
 .lobby-settings{border-radius:12px;margin:10px 0 16px;padding:12px}
 .game-settings:disabled{opacity:.65}
+
+.mode-switch{display:flex;justify-content:center;gap:8px;padding:14px 12px 0}
+.mode-switch button[aria-pressed=true]{border-color:#dfb865;color:#ffe2a0;background:linear-gradient(145deg,#3b301c,#211b11)}
+#blockadeGame{max-width:740px}
+#blockadeGame h1{margin-bottom:14px}
+.blockade-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#blockStatus{font-weight:700;color:var(--bright)}
+.block-board{position:relative;aspect-ratio:1;width:100%;border:2px solid #80643a;border-radius:10px;overflow:hidden;background:#111;touch-action:manipulation}
+.block-cells{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));grid-template-rows:repeat(10,minmax(0,1fr));width:100%;height:100%}
+.block-cell{border:1px solid #423a2b;border-radius:0;padding:0;display:grid;place-items:center;background:#211e18;min-width:0;min-height:0}
+.block-cell:nth-child(2n){background:#29251c}
+.block-cell:disabled{opacity:1;cursor:default}
+.block-cell.legal{background:#4b4028;box-shadow:inset 0 0 0 1px #b08a43;cursor:pointer}
+.block-cell.goal-a{border-bottom-color:#e7bf6e}
+.block-cell.goal-b{border-top-color:#80b9dc}
+.block-token{width:72%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:clamp(9px,2.7vw,20px);font-weight:800;box-shadow:0 2px 6px #0009,inset 0 1px #fff8}
+.token-a{background:linear-gradient(145deg,#ffe6a0,#b98b39);color:#352406}
+.token-b{background:linear-gradient(145deg,#c5eaff,#5895bc);color:#102b40}
+.block-walls{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.wall-targets{position:absolute;inset:0;pointer-events:none}
+.wall-target{position:absolute;transform:translate(-50%,-50%);width:8%;height:8%;padding:0;border:1px dashed #c9a45a88;border-radius:50%;background:#d8b46b19;pointer-events:auto}
+.wall-target:hover,.wall-target:focus-visible{background:#ffe4a080;border-color:#ffe4a0}
+.wall-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.wall-tools button[aria-pressed=true]{border-color:var(--bright);color:var(--bright)}
+.block-help{font-size:14px;color:#c2b398;line-height:1.5}
+@media(max-width:480px){#blockadeGame .panel{padding:10px}.wall-target{width:9%;height:9%}}
 </style>
 </head>
 <body>
-<main>
+<nav class="mode-switch" aria-label="Chọn trò chơi">
+<button id="modeNumber" aria-pressed="true">Đoán mã số</button>
+<button id="modeBlock" aria-pressed="false">Blockade 10×10</button>
+</nav>
+<main id="numberGame">
 <h1>Đoán Mã Số</h1>
 <div class="toolbar"><button id="onlineOpen">◎ Chơi online</button></div>
 <div class="legend" aria-label="Màu gợi ý">
@@ -255,6 +285,27 @@ body.online-mode main{max-width:960px}
 </div>
 <p id="onlineMessage" role="status"></p>
 </dialog>
+</main>
+<main id="blockadeGame" hidden>
+<h1>Blockade 10×10</h1>
+<section class="panel">
+<div class="blockade-head"><span id="blockStatus" role="status" aria-live="polite"></span><button id="blockRestart">↻ Ván mới</button></div>
+<div class="block-board" id="blockBoard">
+<div class="block-cells" id="blockCells"></div>
+<svg class="block-walls" id="blockWalls" viewBox="0 0 100 100" aria-hidden="true"></svg>
+<div class="wall-targets" id="wallTargets" hidden></div>
+</div>
+<div id="wallTools" class="wall-tools" hidden>
+<button id="wallHorizontal" aria-pressed="true">↔ Ngang</button>
+<button id="wallVertical" aria-pressed="false">↕ Dọc</button>
+<button id="blockUndo">↶ Đổi nước đi</button><button id="skipWall" hidden>Bỏ đặt thanh</button>
+</div>
+<p id="blockHint" class="block-help"></p>
+</section>
+<section class="panel block-help">
+<h2>Luật chơi</h2>
+Di chuyển quân đến ô sáng, sau đó chọn hướng và chạm một điểm trên bàn để đặt thanh chắn dài hai ô. Hai người luân phiên. Thanh chắn không giới hạn số lượng. Ai đến hàng đối diện trước sẽ thắng. Có thể nhảy thẳng qua quân đối phương khi ô phía sau còn trống và đường đi thông.
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -569,6 +620,147 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='Enter'){e.preventDefault();submit()}
 });
 newGame();
+</script>
+
+<script>
+(()=>{
+ const $=id=>document.getElementById(id), N=10, NS='http://www.w3.org/2000/svg';
+ let players, walls, turn, phase, orientation, previous, winner;
+ const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+ const inside=(x,y)=>x>=0&&x<N&&y>=0&&y<N;
+ const edge=(a,b)=>a<b?a+':'+b:b+':'+a;
+ const id=(x,y)=>y*N+x;
+ const xy=n=>[n%N,Math.floor(n/N)];
+ function wallEdges(w){
+  const {x,y,o}=w;
+  return o==='h'?[edge(id(x,y),id(x,y+1)),edge(id(x+1,y),id(x+1,y+1))]:
+   [edge(id(x,y),id(x+1,y)),edge(id(x,y+1),id(x+1,y+1))];
+ }
+ function blocked(list=walls){return new Set(list.flatMap(wallEdges))}
+ function neighbors(n,blocks){
+  const [x,y]=xy(n), out=[];
+  for(const [dx,dy] of dirs){
+   const a=x+dx,b=y+dy;
+   if(inside(a,b)&&!blocks.has(edge(n,id(a,b))))out.push(id(a,b));
+  }
+  return out;
+ }
+ function reachable(start,goal,blocks){
+  const queue=[start],seen=new Set(queue);
+  for(let i=0;i<queue.length;i++){
+   const n=queue[i];if(xy(n)[1]===goal)return true;
+   for(const m of neighbors(n,blocks))if(!seen.has(m)){seen.add(m);queue.push(m)}
+  }
+  return false;
+ }
+ function validWall(w){
+  const e=new Set(wallEdges(w));
+  if(walls.some(old=>old.x===w.x&&old.y===w.y&&old.o!==w.o))return false;
+  if(walls.some(old=>wallEdges(old).some(k=>e.has(k))))return false;
+  const blocks=blocked([...walls,w]);
+  return reachable(players[0],9,blocks)&&reachable(players[1],0,blocks);
+ }
+ function moves(){
+  const blocks=blocked(),at=players[turn],other=players[1-turn],out=[];
+  for(const n of neighbors(at,blocks)){
+   if(n!==other){out.push(n);continue}
+   const [x,y]=xy(at),[a,b]=xy(other),tx=a+(a-x),ty=b+(b-y);
+   if(inside(tx,ty)&&!blocks.has(edge(other,id(tx,ty))))out.push(id(tx,ty));
+  }
+  return out;
+ }
+ function line(w,preview=false,valid=true){
+  const l=document.createElementNS(NS,'line');
+  const x=w.o==='h'?w.x*10:(w.x+1)*10;
+  const y=w.o==='h'?(w.y+1)*10:w.y*10;
+  l.setAttribute('x1',x);l.setAttribute('y1',y);
+  l.setAttribute('x2',x+(w.o==='h'?20:0));l.setAttribute('y2',y+(w.o==='v'?20:0));
+  l.setAttribute('stroke',preview?(valid?'#f5d88c':'#f26771'):'#dbb669');
+  l.setAttribute('stroke-width',preview?'1.1':'1.5');l.setAttribute('stroke-linecap','round');
+  if(preview)l.setAttribute('opacity','.7');
+  return l;
+ }
+ function drawWalls(preview=null,valid=true){
+  $('blockWalls').replaceChildren(...walls.map(w=>line(w)));
+  if(preview)$('blockWalls').append(line(preview,true,valid));
+ }
+ function wallOptions(){
+  const out=[];
+  for(let y=0;y<9;y++)for(let x=0;x<9;x++)out.push({x,y,o:orientation});
+  return out;
+ }
+ function endTurn(){turn=1-turn;phase='move';previous=null;render()}
+ function moveTo(n){
+  if(phase!=='move'||!moves().includes(n))return;
+  previous=players[turn];players[turn]=n;
+  if(xy(n)[1]===(turn===0?9:0)){winner=turn;phase='done';render();return}
+  phase='wall';render();
+ }
+ function place(w){
+  if(phase!=='wall'||!validWall(w))return;
+  walls.push(w);endTurn();
+ }
+ function render(){
+  const cells=$('blockCells'),targets=$('wallTargets');
+  cells.replaceChildren();targets.replaceChildren();drawWalls();
+  const legal=new Set(phase==='move'?moves():[]);
+  for(let n=0;n<100;n++){
+   const [x,y]=xy(n),b=document.createElement('button');b.type='button';
+   b.className='block-cell'+(legal.has(n)?' legal':'')+(y===9?' goal-a':'')+(y===0?' goal-b':'');
+   b.disabled=!legal.has(n);b.setAttribute('aria-label','Ô '+(x+1)+', '+(y+1));
+   const owner=players.indexOf(n);
+   if(owner!==-1){
+    const t=document.createElement('span');t.className='block-token '+(owner===0?'token-a':'token-b');
+    t.textContent=owner+1;b.append(t);b.setAttribute('aria-label','Quân '+(owner+1));
+   }
+   b.onclick=()=>moveTo(n);cells.append(b);
+  }
+  $('blockStatus').textContent=phase==='done'?'🏆 Người '+(winner+1)+' thắng!':
+   'Người '+(turn+1)+' · '+(phase==='move'?'Di chuyển':'Đặt thanh');
+  $('blockHint').textContent=phase==='done'?'Nhấn Ván mới để chơi tiếp.':
+   phase==='move'?'Chọn một ô sáng để di chuyển.':'Chọn hướng rồi chạm một điểm để đặt thanh chắn.';
+  $('wallTools').hidden=phase!=='wall';targets.hidden=phase!=='wall';
+  $('wallHorizontal').setAttribute('aria-pressed',String(orientation==='h'));
+  $('wallVertical').setAttribute('aria-pressed',String(orientation==='v'));
+  if(phase==='wall'){
+   const anyWall=['h','v'].some(o=>{
+    for(let y=0;y<9;y++)for(let x=0;x<9;x++)if(validWall({x,y,o}))return true;
+    return false;
+   });
+   $('skipWall').hidden=anyWall;
+   if(!anyWall)$('blockHint').textContent='Không còn vị trí hợp lệ. Bạn có thể bỏ đặt thanh.';
+   for(const w of wallOptions()){
+    const ok=validWall(w),b=document.createElement('button');b.type='button';b.className='wall-target';
+    b.style.left=(w.x+1)*10+'%';b.style.top=(w.y+1)*10+'%';
+    b.setAttribute('aria-label','Đặt thanh '+(w.o==='h'?'ngang':'dọc')+' tại '+(w.x+1)+', '+(w.y+1));
+    b.setAttribute('aria-disabled',String(!ok));
+    b.onmouseenter=b.onfocus=()=>drawWalls(w,ok);
+    b.onmouseleave=b.onblur=()=>drawWalls();
+    b.onclick=()=>{if(ok)place(w);else $('blockHint').textContent='Không thể đặt thanh ở đây.'};
+    targets.append(b);
+   }
+  }
+ }
+ function reset(){
+  players=[id(4,0),id(5,9)];walls=[];turn=0;phase='move';orientation='h';previous=null;winner=null;render();
+ }
+ $('wallHorizontal').onclick=()=>{orientation='h';render()};
+ $('wallVertical').onclick=()=>{orientation='v';render()};
+ $('blockUndo').onclick=()=>{if(phase==='wall'&&previous!==null){players[turn]=previous;previous=null;phase='move';render()}};
+ $('blockRestart').onclick=reset;
+ $('skipWall').onclick=()=>{
+  if(phase!=='wall')return;
+  for(const o of ['h','v'])for(let y=0;y<9;y++)for(let x=0;x<9;x++)if(validWall({x,y,o}))return;
+  endTurn();
+ };
+ function mode(block){
+  $('numberGame').hidden=block;$('blockadeGame').hidden=!block;
+  $('modeNumber').setAttribute('aria-pressed',String(!block));
+  $('modeBlock').setAttribute('aria-pressed',String(block));
+ }
+ $('modeNumber').onclick=()=>mode(false);$('modeBlock').onclick=()=>mode(true);
+ reset();
+})();
 </script>
 </body>
 </html>
