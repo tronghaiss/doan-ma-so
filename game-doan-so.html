@@ -165,7 +165,7 @@ body.online-mode main{max-width:960px}
 #ownSlots button{width:100%;height:clamp(40px,12vw,66px);min-width:0;padding:0;border-radius:12px;font-size:clamp(12px,3.8vw,28px)}
 #ownSlots button:disabled{opacity:1;cursor:default}
 #slots,#ownSlots{max-width:400px;margin:0 auto}
-.online-mode.turn-waiting #keys,.online-mode.turn-waiting #slots,
+.online-mode.turn-waiting #slots,
 .online-mode.turn-waiting .actions:has(#submit){display:none}
 #status{min-height:24px}
 @media(prefers-reduced-motion:no-preference){
@@ -174,15 +174,40 @@ body.online-mode main{max-width:960px}
  @keyframes appear{from{opacity:.35;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 }
 #eye svg{width:23px;height:23px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* Result colors on the player's number buttons */
+.picker-grid button.feedback-red{background:linear-gradient(145deg,#d85b60,#a52e3b);border-color:#f17b81;color:#fff}
+.picker-grid button.feedback-yellow{background:linear-gradient(145deg,#ffb75b,#d77a20);border-color:#ffc47b;color:#2e1906}
+.picker-grid button.feedback-green{background:linear-gradient(145deg,#56d995,#21945b);border-color:#78e7ad;color:#062718}
+.picker-grid button:disabled.feedback-red,.picker-grid button:disabled.feedback-yellow,.picker-grid button:disabled.feedback-green{opacity:1}
+.picker-grid button.picked{outline:2px solid var(--bright);outline-offset:1px}
+
+.game-settings,.lobby-settings{min-width:0;border:1px solid #66512d}
+.game-settings legend,.lobby-settings legend{color:var(--bright);font-family:Georgia,serif;padding:0 7px}
+.lobby-settings{border-radius:12px;margin:10px 0 16px;padding:12px}
+.game-settings:disabled{opacity:.65}
 </style>
 </head>
 <body>
 <main>
 <h1>Đoán Mã Số</h1>
-<div class="toolbar"><button id="onlineOpen">◎ Chơi online</button><button id="settingsOpen" aria-label="Cài đặt ván chơi" title="Cài đặt">⚙</button></div>
+<div class="toolbar"><button id="onlineOpen">◎ Chơi online</button></div>
 <div class="legend" aria-label="Màu gợi ý">
 <span class="green">Đúng vị trí</span><span class="yellow">Sai vị trí</span><span class="red">Sai số</span>
 </div>
+<fieldset id="gameSettings" class="panel game-settings">
+<legend>Cài đặt ván chơi</legend>
+<div class="settings">
+<label>Số ô <select id="length"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<label><input type="checkbox" id="repeat"> Lặp số</label>
+<div class="range-settings">
+<label>Từ <input type="number" id="min" min="0" max="9999" step="1" value="0"></label>
+<label>Đến <input type="number" id="max" min="0" max="9999" step="1" value="20"></label>
+</div>
+<div id="rangeError" role="alert"></div>
+<button id="restart" class="muted" type="button">↻ Ván mới</button>
+</div>
+</fieldset>
 <section class="panel">
 <div class="stats"><span>Lượt đoán <strong id="turn">0</strong></span><span id="state">Đang chơi</span></div>
 <section id="ownPanel" hidden>
@@ -205,25 +230,21 @@ body.online-mode main{max-width:960px}
 <div id="keys" class="picker"></div>
 <div class="actions"><button id="clear">Xóa hết</button><button id="back" aria-label="Xóa một số">⌫</button><button id="submit" class="primary">Đoán ↵</button></div>
 </section>
-<dialog id="settingsDialog">
-<div class="dialog-head"><h2>Cài đặt ván chơi</h2><button data-close="settingsDialog" aria-label="Đóng">✕</button></div>
-<div class="settings">
-<label>Số ô <select id="length"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
-<label><input type="checkbox" id="repeat"> Lặp số</label>
-<div class="range-settings">
-<label>Từ <input type="number" id="min" min="0" max="9999" step="1" value="0"></label>
-<label>Đến <input type="number" id="max" min="0" max="9999" step="1" value="20"></label>
-</div>
-<small>Chọn thông số rồi nhấn Áp dụng &amp; ván mới.</small>
-<div id="rangeError" role="alert"></div>
-<button id="restart" class="muted">Áp dụng &amp; ván mới</button>
-</div>
-
-</dialog>
 <dialog id="onlineDialog">
 <div class="dialog-head"><h2>Chơi online</h2><button data-close="onlineDialog" aria-label="Đóng">✕</button></div>
 <div id="lobby">
-<p>Tạo phòng theo cài đặt hiện tại hoặc nhập mã phòng của bạn chơi.</p>
+<p>Chủ phòng chọn thông số trước khi tạo phòng.</p>
+<fieldset class="lobby-settings">
+<legend>Cài đặt phòng</legend>
+<div class="settings">
+<label>Số ô <select id="lobbyLength"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+<label><input type="checkbox" id="lobbyRepeat"> Lặp số</label>
+<div class="range-settings">
+<label>Từ <input type="number" id="lobbyMin" min="0" max="9999" step="1" value="0"></label>
+<label>Đến <input type="number" id="lobbyMax" min="0" max="9999" step="1" value="20"></label>
+</div>
+</div>
+</fieldset>
 <button id="createRoom" class="primary">Tạo phòng</button>
 <form id="joinForm" class="number-form"><input id="roomCode" maxlength="6" placeholder="Mã phòng" autocomplete="off" required aria-label="Mã phòng"><button>Vào phòng</button></form>
 </div>
@@ -251,10 +272,18 @@ function evaluate(secret,guess){
  }
  return result;
 }
-let ownDraft=[], ownVisible=true, pollPending=false;
+let ownDraft=[], ownVisible=true, pollPending=false, lastFeedback=new Map();
 const pickers=new Map(), pageSize=30;
 function canGuess(){return !finished && (!session || onlineState?.status==='playing' && onlineState.turn===onlineState.role)}
 function resetPickers(){for(const p of pickers.values())p.page=0}
+function feedbackFor(g,colors){
+ const priority={red:0,yellow:1,green:2}, result=new Map();
+ g.forEach((n,i)=>{
+  const c=colors[i],old=result.get(n);
+  if(c && (old===undefined||priority[c]>priority[old]))result.set(n,c);
+ });
+ for(const [n,c] of result)lastFeedback.set(n,c);
+}
 function picker(id, selected, onPick, disabled){
  let p=pickers.get(id);
  if(!p){
@@ -285,6 +314,13 @@ function picker(id, selected, onPick, disabled){
  p.onPick=onPick;
  for(const b of p.grid.children){
   const n=Number(b.textContent);b.disabled=disabled||(!allowRepeat&&selected.includes(n));
+  b.classList.toggle('picked',selected.includes(n));
+  const c=id==='keys'?lastFeedback.get(n):null;
+  b.classList.remove('feedback-red','feedback-yellow','feedback-green');
+  if(c){
+   b.classList.add('feedback-'+c);
+   b.title={red:'Sai số',yellow:'Đúng số, sai vị trí',green:'Đúng số, đúng vị trí'}[c];
+  }else b.removeAttribute('title');
  }
 }
 function renderOwn(){
@@ -328,19 +364,30 @@ function render(){
  $('back').disabled=$('clear').disabled=!canGuess()||!guess.length||busy;
  renderOwn();
 }
+function readSettings(lobby=false){
+ const ids=lobby?['lobbyMin','lobbyMax','lobbyLength','lobbyRepeat']:['min','max','length','repeat'];
+ const [minEl,maxEl,lenEl,repeatEl]=ids.map($);
+ const min=Number(minEl.value),max=Number(maxEl.value),length=Number(lenEl.value),repeat=repeatEl.checked;
+ if(!minEl.value||!maxEl.value||!Number.isInteger(min)||!Number.isInteger(max)||
+    min<0||max>9999||max<min||(!repeat&&max-min+1<length))
+  throw new Error('Chọn khoảng 0–9999, đủ '+length+' số nếu không lặp.');
+ return {min,max,length,repeat};
+}
+function syncLobby(){
+ $('lobbyLength').value=$('length').value;$('lobbyRepeat').checked=$('repeat').checked;
+ $('lobbyMin').value=$('min').value;$('lobbyMax').value=$('max').value;
+}
 function newGame(){
- const minText=$('min').value, maxText=$('max').value;
- const min=Number(minText),max=Number(maxText),length=Number($('length').value),repeat=$('repeat').checked;
- if(!minText||!maxText||!Number.isInteger(min)||!Number.isInteger(max)||min<0||max>9999||max<min||(!repeat&&max-min+1<length)){
-  $('rangeError').textContent='Chọn khoảng 0–9999, đủ '+length+' số nếu không lặp.';return;
- }
+ let settings;
+ try{settings=readSettings()}catch(e){$('rangeError').textContent=e.message;return false}
+ const {min,max,length,repeat}=settings;
  $('rangeError').textContent='';
  low=min;high=max;size=length;allowRepeat=repeat;secret=[];
  while(secret.length<size){
   const n=low+Math.floor(Math.random()*(high-low+1));
   if(allowRepeat||!secret.includes(n))secret.push(n);
  }
- guess=[];turns=0;finished=false;resetPickers();
+ guess=[];turns=0;finished=false;lastFeedback.clear();resetPickers();
  $('history').innerHTML='<div class="empty">Chưa có lượt đoán.</div>';
  $('status').textContent='Chọn '+size+' số từ '+low+' đến '+high+'.';
  render();
@@ -367,7 +414,7 @@ function appendHistory(g,colors,turnNumber, target="history"){
 function offlineSubmit(){
  if(finished)return;
  if(guess.length!==size){$('status').textContent='Hãy chọn đủ '+size+' số.';return}
- const colors=evaluate(secret,guess);turns++;
+ const colors=evaluate(secret,guess);turns++;feedbackFor(guess,colors);
  appendHistory(guess,colors,turns);
  if(colors.every(c=>c==='green')){finished=true;$('status').textContent='Chính xác! Mã '+secret.join(' – ')+' sau '+turns+' lượt.'}
  else{$('status').textContent='Chưa đúng. Hãy thử lại.';guess=[]}
@@ -388,19 +435,22 @@ function updateRoom(state){
  const previous=onlineState;
  onlineState=state;
  size=state.config.size;low=state.config.low;high=state.config.high;allowRepeat=state.config.repeat;
+ $('length').value=size;$('min').value=low;$('max').value=high;$('repeat').checked=allowRepeat;
  document.body.classList.add('online-mode');
- document.body.classList.toggle('round-playing',state.status==='playing');
+ document.body.classList.toggle('round-playing',state.status==='playing'||state.status==='finished');
  $('lobby').hidden=true;$('roomInfo').hidden=false;$('activeCode').textContent=state.code;
  $('roomStatus').textContent=state.status==='waiting'?'Đang chờ người thứ hai…':
   state.status==='setting'?'Chờ hai người khóa mã.':state.status==='finished'?'Ván đã kết thúc.':'Đang chơi 2 người.';
  $('rematch').disabled=state.role!=='host'||state.status==='waiting';
- $('settingsOpen').disabled=true;$('onlineOpen').textContent='◎ Phòng '+state.code;
+ $('gameSettings').disabled=true;$('onlineOpen').textContent='◎ Phòng '+state.code;
  $('opponentColumn').hidden=false;$('historyTitle').textContent='Bạn đoán';
  if(previous?.ownSecret&&!state.ownSecret){ownDraft=[];ownVisible=true}
  if(!previous){ownDraft=[];ownVisible=true;resetPickers()}
  if(changed){
   if(!previous||previous.history.length>state.history.length||previous.status==='finished'&&state.status!=='finished')guess=[];
   turns=state.history.length;finished=state.status==='finished';
+  lastFeedback.clear();
+  state.history.slice().reverse().forEach(h=>feedbackFor(h.guess,h.colors));
   for(const [id,list,old] of [['history',state.history,previous?.history],['opponentHistory',state.opponentHistory,previous?.opponentHistory]]){
    if(old && JSON.stringify(list)===JSON.stringify(old))continue;
    if(old && list.length===old.length+1 && JSON.stringify(list.slice(1))===JSON.stringify(old)){
@@ -447,18 +497,23 @@ async function submit(){
 $('submit').onclick=submit;
 $('back').onclick=()=>{if(!finished){guess.pop();render()}};
 $('clear').onclick=()=>{if(!finished){guess=[];render()}};
-$('settingsOpen').onclick=()=>$('settingsDialog').showModal();
-$('onlineOpen').onclick=()=>$('onlineDialog').showModal();
-document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
-$('restart').onclick=()=>{
- newGame();
- if(!$('rangeError').textContent)$('settingsDialog').close();
+$('onlineOpen').onclick=()=>{
+ if(!session){syncLobby();$('onlineMessage').textContent=''}
+ $('onlineDialog').showModal();
 };
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+$('restart').onclick=()=>{if(!session)newGame()};
+for(const id of ['length','repeat','min','max'])$(id).onchange=()=>{if(!session)newGame()};
 function currentConfig(){
  return {size,low,high,repeat:allowRepeat};
 }
 $('createRoom').onclick=async()=>{
- if(busy)return;busy=true;
+ if(busy)return;
+ let c;
+ try{c=readSettings(true)}catch(e){$('onlineMessage').textContent=e.message;return}
+ $('length').value=c.length;$('repeat').checked=c.repeat;
+ $('min').value=c.min;$('max').value=c.max;newGame();
+ busy=true;
  try{
   const result=await request('create',{config:currentConfig()});
   session={code:result.state.code,token:result.token};onlineState=null;guess=[];
@@ -481,7 +536,7 @@ function disconnect(){
  $('ownPanel').hidden=true;$('opponentColumn').hidden=true;
  $('historyTitle').textContent='Lịch sử';ownDraft=[];ownVisible=true;resetPickers();
  $('lobby').hidden=false;$('roomInfo').hidden=true;
- $('settingsOpen').disabled=false;$('onlineOpen').textContent='◎ Chơi online';
+ $('gameSettings').disabled=false;$('onlineOpen').textContent='◎ Chơi online';
  newGame();
 }
 $('leaveRoom').onclick=async()=>{
